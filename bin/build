@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tpf generate --lang php -p pipeline.yaml -o generated

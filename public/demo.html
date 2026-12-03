@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product Video Generator</title>
+  <style>
+    :root{color-scheme:dark;--page:#151b17;--panel:#202922;--surface:#121814;--line:#3a493e;--ink:#f3f1e7;--muted:#a9baaa;--accent:#d9ec9a}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(ellipse at 92% 9%,#253b2d,transparent 58%),var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+    main{max-width:1220px;margin:auto;padding:clamp(22px,6vw,78px)}
+    h1{font-size:clamp(2rem,4.6vw,4.1rem);letter-spacing:-.062em;line-height:1.04;margin:0 0 34px;font-weight:650}
+    h2{font-size:1.05rem;margin:0;font-weight:650}
+    section{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;min-width:0}
+    .grid{display:grid;grid-template-columns:1.15fr 1fr;gap:18px;align-items:start}
+    .heading,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    textarea,pre{background:var(--surface);border:1px solid var(--line);border-radius:11px;color:var(--ink);font:13px/1.62 ui-monospace,monospace}
+    textarea{width:100%;margin:16px 0 10px;padding:15px;min-height:320px;resize:vertical;display:block}
+    pre{padding:14px;overflow:auto;max-height:300px;white-space:pre-wrap;overflow-wrap:anywhere}
+    button{font:inherit;font-weight:680;cursor:pointer;background:var(--accent);border:1px solid transparent;color:#1b251b;border-radius:10px;padding:9px 14px}
+    button.secondary{background:transparent;color:var(--ink);border-color:#546658}
+    .samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:100%}
+    .samples button{font-size:.875rem;line-height:1.2;padding:8px 9px}
+    button:disabled{opacity:.55;cursor:wait}
+    :focus-visible{outline:2px solid #d5ef88;outline-offset:3px}
+    #status,.placeholder{color:var(--muted);font-size:.92rem}
+    #status{min-height:1.4em;margin:12px 0 0}
+    .preview{min-height:432px;margin-top:16px;border:1px solid var(--line);border-radius:13px;background:var(--surface);display:grid;place-items:center;overflow:hidden;padding:12px}
+    video{width:min(100%,290px);aspect-ratio:9/16;background:#0d110e;border-radius:9px;display:block}
+    .frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+    .frames img{width:100%;border-radius:5px}
+    .frames audio{grid-column:1/-1;width:100%}
+    #links{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:13px}
+    a{color:var(--accent);font-size:.9rem}
+    details{margin-top:16px;color:var(--muted)}
+    summary{cursor:pointer}
+    @media (max-width:760px){.grid{grid-template-columns:1fr}.preview{min-height:280px}}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Product Video Generator</h1>
+  <div class="grid">
+    <section aria-labelledby="input">
+      <div class="heading">
+        <h2 id="input">Product JSON</h2>
+        <div class="samples" role="group" aria-label="Load sample JSON">
+          <button class="secondary" type="button" data-sample="coffee-grinder" aria-controls="product">Coffee grinder</button>
+          <button class="secondary" type="button" data-sample="kiteboard" aria-controls="product">Kiteboard</button>
+          <button class="secondary" type="button" data-sample="padel-racket" aria-controls="product">Padel racket</button>
+        </div>
+      </div>
+      <textarea id="product" aria-labelledby="input" placeholder="Paste an affiliate product JSON object" spellcheck="false"></textarea>
+      <div class="actions"><button id="generate" type="button">Generate Video</button></div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <details id="details" hidden><summary>Stage telemetry</summary><pre id="telemetry"></pre></details>
+    </section>
+    <section aria-labelledby="preview-title">
+      <h2 id="preview-title">Preview</h2>
+      <div class="preview" id="preview"><p class="placeholder">Your generated video will appear here.</p></div>
+      <nav id="links" aria-label="Generated files"></nav>
+    </section>
+  </div>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const product = get('product');
+  const status = get('status');
+  const preview = get('preview');
+  const links = get('links');
+  const sampleButtons = document.querySelectorAll('[data-sample]');
+  const generate = get('generate');
+
+  function setBusy(busy) {
+    generate.disabled = busy;
+    sampleButtons.forEach(button => { button.disabled = busy; });
+  }
+
+  async function loadSample(button) {
+    setBusy(true);
+    try {
+      const fixture = await fetch('/samples/' + button.dataset.sample + '.json');
+      if (!fixture.ok) throw new Error('Sample could not be loaded.');
+      product.value = await fixture.text();
+      status.textContent = button.textContent + ' JSON loaded.';
+    } catch (error) {
+      status.textContent = error.message || 'Sample could not be loaded.';
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit() {
+    setBusy(true);
+    get('details').hidden = true;
+    status.textContent = 'Generating video…';
+    try {
+      try { JSON.parse(product.value); }
+      catch { throw new Error('Enter valid JSON or load a sample.'); }
+      const response = await fetch('/api/v1/videos/generate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: product.value
+      });
+      const result = await response.json();
+      if (result.telemetry?.length) {
+        get('telemetry').textContent = JSON.stringify(result.telemetry, null, 2);
+        get('details').hidden = false;
+      }
+      if (!response.ok) throw new Error(result.error ?? 'Generation failed.');
+      preview.replaceChildren();
+      links.replaceChildren();
+      if (result.videoUrl) {
+        const player = document.createElement('video');
+        player.src = result.videoUrl;
+        player.poster = result.slides[0];
+        player.controls = player.playsInline = true;
+        preview.append(player);
+      } else {
+        const frames = document.createElement('div');
+        frames.className = 'frames';
+        result.slides.forEach((url, index) => {
+          const image = document.createElement('img');
+          image.src = url;
+          image.alt = 'Storyboard frame ' + (index + 1);
+          frames.append(image);
+        });
+        const audio = document.createElement('audio');
+        audio.controls = true;
+        audio.src = result.audioUrl;
+        frames.append(audio);
+        preview.append(frames);
+      }
+      const files = [['MP4', result.videoUrl], ['Captions', result.captionsUrl], ['Storyboard', result.storyboardUrl],
+        ['Render command', result.renderCommandUrl], ['View product offer', result.affiliateUrl]];
+      files.forEach(([label, url]) => {
+        if (!url) return;
+        const link = document.createElement('a');
+        link.textContent = label;
+        link.href = url;
+        if (url === result.affiliateUrl) { link.target = '_blank'; link.rel = 'noopener noreferrer sponsored'; }
+        links.append(link);
+      });
+      status.textContent = result.warning ?? 'Video ready.';
+    } catch (error) {
+      status.textContent = error.message || 'Generation failed.';
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  sampleButtons.forEach(button => { button.onclick = () => loadSample(button); });
+  generate.onclick = submit;
+</script>
+</body>
+</html>

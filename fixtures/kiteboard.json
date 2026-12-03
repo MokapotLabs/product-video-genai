@@ -1,0 +1,15 @@
+{
+  "title": "Drift 138 Kiteboard",
+  "brand": "Breakline",
+  "currency": "EUR",
+  "price": "429.00",
+  "originalPrice": "499.00",
+  "rating": 4.8,
+  "specs": ["138 × 41 cm twin-tip", "Paulownia wood core", "Four-channel base", "Adjustable foot straps"],
+  "frames": [
+    {"label": "Made for freeride sessions"},
+    {"label": "Find your edge"},
+    {"label": "Your next session awaits"}
+  ],
+  "affiliateUrl": "https://example.com/products/breakline-drift-138?ref=demo"
+}

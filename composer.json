@@ -1,0 +1,12 @@
+{
+  "name": "product-video-genai/php",
+  "description": "Product-to-short-video prototype using the TPF PHP foreign function host",
+  "type": "project",
+  "require": {
+    "php": ">=8.3",
+    "ext-curl": "*",
+    "ext-gd": "*"
+  },
+  "autoload": {"psr-4": {"ProductVideo\\": "src/"}},
+  "scripts": {"demo": "php bin/console demo:run", "e2e": "php bin/console demo:verify"}
+}

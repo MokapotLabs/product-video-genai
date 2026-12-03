@@ -1,0 +1,17 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+define('SKIP_DOTENV', true);
+require dirname(__DIR__) . '/src/bootstrap.php';
+require PROJECT_ROOT . '/generated/host.php';
+
+$connector = ($argv[1] ?? '') === 'connector';
+$host = Tpf\ProductVideo\Host::start(
+    handlers: new ProductVideo\Pipeline\VideoHandlers(!$connector),
+    connectors: new ProductVideo\Connector\VideoConnectors($connector),
+    sharedSecret: setting($connector ? 'VIDEO_CONNECTOR_SECRET' : 'VIDEO_FUNCTION_SECRET'),
+    host: '127.0.0.1',
+    port: (int) setting($connector ? 'VIDEO_CONNECTOR_PORT' : 'VIDEO_FUNCTION_PORT'),
+);
+$host->serve();

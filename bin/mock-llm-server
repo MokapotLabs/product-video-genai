@@ -1,0 +1,99 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+/**
+ * Tiny loopback OpenAI-compatible mock server used ONLY when LLM_DRIVER=mock (e.g. demo:verify)
+ * so offline runs still exercise TPF's real Tier-1 llm.query connector end to end with zero API spend.
+ */
+define('SKIP_DOTENV', true);
+require dirname(__DIR__) . '/src/bootstrap.php';
+require PROJECT_ROOT . '/generated/types.php';
+
+use ProductVideo\Adapter\MockScriptAdapter;
+use Tpf\ProductVideo\{Frame, ProductDetails};
+
+$port = (int) setting('MOCK_LLM_PORT', '0');
+if ($port <= 0) {
+    fwrite(STDERR, "MOCK_LLM_PORT must be set.\n");
+    exit(1);
+}
+
+$server = @stream_socket_server("tcp://127.0.0.1:$port", $errno, $errstr);
+if ($server === false) {
+    fwrite(STDERR, "Could not bind mock LLM server ($errstr).\n");
+    exit(1);
+}
+
+while (($conn = @stream_socket_accept($server, -1)) !== false) {
+    stream_set_timeout($conn, 5);
+    $rawHeaders = '';
+    while (!str_contains($rawHeaders, "\r\n\r\n") && !feof($conn)) {
+        $chunk = fread($conn, 4096);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $rawHeaders .= $chunk;
+    }
+    [$headerBlock, $body] = explode("\r\n\r\n", $rawHeaders, 2) + ['', ''];
+    $contentLength = 0;
+    foreach (explode("\r\n", $headerBlock) as $line) {
+        if (stripos($line, 'Content-Length:') === 0) {
+            $contentLength = (int) trim(substr($line, 15));
+        }
+    }
+    while (strlen($body) < $contentLength && !feof($conn)) {
+        $chunk = fread($conn, $contentLength - strlen($body));
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $body .= $chunk;
+    }
+
+    try {
+        $req = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
+        $userContent = '';
+        foreach ($req['messages'] ?? [] as $message) {
+            if (($message['role'] ?? '') === 'user' && is_string($message['content'] ?? null)) {
+                $userContent = $message['content'];
+            }
+        }
+        $data = json_decode($userContent, true, 16, JSON_THROW_ON_ERROR);
+        $product = new ProductDetails(
+            jobId: (string) ($data['jobId'] ?? ''),
+            title: (string) ($data['title'] ?? ''),
+            brand: (string) ($data['brand'] ?? ''),
+            price: (string) ($data['price'] ?? 'EUR 0.00'),
+            badge: (string) ($data['badge'] ?? ''),
+            rating: (string) ($data['rating'] ?? '0.0'),
+            specs: array_values(array_map('strval', $data['specs'] ?? [])),
+            frames: array_map(
+                static fn(array $f): Frame => new Frame(label: (string) ($f['label'] ?? ''), imageUrl: (string) ($f['imageUrl'] ?? '')),
+                $data['frames'] ?? []
+            ),
+            affiliateUrl: (string) ($data['affiliateUrl'] ?? ''),
+        );
+        $beats = (new MockScriptAdapter())->generate($product);
+        $content = json_encode(['beats' => array_map(
+            static fn($b): array => ['narration' => $b->narration, 'caption' => $b->caption],
+            $beats
+        )], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $payload = json_encode([
+            'choices' => [[
+                'message' => ['role' => 'assistant', 'content' => $content],
+            ]],
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $status = '200 OK';
+    } catch (Throwable $error) {
+        $payload = json_encode(['error' => $error->getMessage()], JSON_THROW_ON_ERROR);
+        $status = '400 Bad Request';
+    }
+
+    $response = "HTTP/1.1 $status\r\n"
+        . "Content-Type: application/json\r\n"
+        . "Content-Length: " . strlen($payload) . "\r\n"
+        . "Connection: close\r\n\r\n"
+        . $payload;
+    fwrite($conn, $response);
+    fclose($conn);
+}

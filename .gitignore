@@ -1,0 +1,9 @@
+.env
+**/.DS_Store
+/vendor/
+/generated/
+/generated_images/
+/engine/
+/storage/
+/output/
+/product-video-genai.zip

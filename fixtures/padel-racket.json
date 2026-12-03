@@ -1,0 +1,15 @@
+{
+  "title": "Arc Carbon Padel Racket",
+  "brand": "Vela Padel",
+  "currency": "EUR",
+  "price": "149.00",
+  "originalPrice": "189.00",
+  "rating": 4.6,
+  "specs": ["Teardrop shape", "3K carbon face", "Soft EVA core", "365 g nominal weight"],
+  "frames": [
+    {"label": "Made for an all-court game"},
+    {"label": "Feel every shot"},
+    {"label": "Ready for your next match"}
+  ],
+  "affiliateUrl": "https://example.com/products/vela-arc-carbon?ref=demo"
+}

@@ -1,0 +1,8 @@
+.git
+**/.DS_Store
+.env
+vendor
+generated
+storage
+output
+product-video-genai.zip

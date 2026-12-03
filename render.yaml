@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: product-video-genai-php
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: LLM_DRIVER
+        value: mock
+      - key: TTS_DRIVER
+        value: elevenlabs

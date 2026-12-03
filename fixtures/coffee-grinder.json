@@ -1,0 +1,15 @@
+{
+  "title": "Burr Coffee Grinder",
+  "brand": "Meridian Coffee",
+  "currency": "EUR",
+  "price": "129.00",
+  "originalPrice": "169.00",
+  "rating": 4.7,
+  "specs": ["40 grind settings", "40 mm steel burrs", "Low-retention chute", "Single-dose hopper"],
+  "frames": [
+    {"label": "Grind fresh for every brew"},
+    {"label": "Dial in your grind"},
+    {"label": "The coffee bar"}
+  ],
+  "affiliateUrl": "https://example.com/products/meridian-burr-grinder?ref=demo"
+}
