@@ -19,7 +19,7 @@ When validation, HTTP calls, paid third-party APIs and file writes all live insi
 
 This demo splits the work along a simple line.
 
-Code that **decides what a product means** — checking currencies, computing the `SAVE 24%` badge, trimming labels, rejecting malformed URLs, and verifying that an AI-generated script obeys spoken word limits and punctuation — takes plain values in and returns plain values out. It does not make HTTP requests, touch disk or read provider secrets. Look at [IngestAndValidateProductStep.php](../src/Pipeline/IngestAndValidateProductStep.php) and [ValidateShortScriptStep.php](../src/Pipeline/ValidateShortScriptStep.php): both are short, pure PHP 8.3 classes. You can instantiate them in a tiny script like [tools/verify-narration.php](../tools/verify-narration.php) and test them in milliseconds with zero setup.
+Code that **decides what a product means** — checking currencies, computing the `SAVE 24%` badge, trimming labels, rejecting malformed URLs, and verifying that an AI-generated script obeys spoken word limits and punctuation — takes plain values in and returns plain values out. It does not make HTTP requests, touch disk or read provider secrets. Look at [IngestAndValidateProductStep.php](../php/src/Pipeline/IngestAndValidateProductStep.php) and [ValidateShortScriptStep.php](../php/src/Pipeline/ValidateShortScriptStep.php): both are short, pure PHP 8.3 classes. You can instantiate them in a tiny script like [tools/verify-narration.php](../tools/verify-narration.php) and test them in milliseconds with zero setup.
 
 Code that **talks to the outside world** sits cleanly at the edges in two flavours:
 
@@ -49,7 +49,7 @@ In software architecture, this split has a formal name: **Functional Core, Imper
 
 Open [pipeline.yaml](../pipeline.yaml) and you can see the entire seven-stage flow in one screen: every stage name, every connector timeout, the built-in `llm.query` contract (including `carryFields`, which keeps trusted product fields out of the model’s schema so an LLM cannot tamper with `jobId` or `affiliateUrl`) and every data structure passed between stages.
 
-Running `bin/build` invokes `tpf generate --lang php` and produces:
+Running `bin/build` in `php/` invokes `tpf generate --lang php -p ../pipeline.yaml` and produces (the Node and Python editions get the same three things for their language):
 
 - `generated/types.php`: strongly typed PHP 8.3 readonly DTOs (`VideoRequest`, `ProductDetails`, `ScriptedProduct`, `VideoResult` and friends), so your IDE catches field typos before a job ever runs.
 - `generated/host.php`: the signed loopback HTTP host that dispatches incoming calls to your PHP classes.
@@ -59,7 +59,7 @@ You never hand-write serialisation boilerplate or keep two separate schema defin
 
 ### 2. Real secret isolation, not just good intentions
 
-When [Runtime.php](../src/Support/Runtime.php) starts the application, it keeps credentials strictly compartmentalised across three boundaries:
+When [Runtime.php](../php/src/Support/Runtime.php) starts the application, it keeps credentials strictly compartmentalised across three boundaries:
 
 - **Inside `tpf dev` only**: `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is resolved by TPF’s Tier-1 `llm.query` connector and never leaves the engine process. Neither PHP host can read it.
 - **PHP function host**: receives only its loopback port and per-runtime signing secret. It runs pure product and script validation with zero provider keys and zero media environment variables.
@@ -69,7 +69,7 @@ Even if someone adds a careless `var_dump($_ENV)` inside product validation — 
 
 ### 3. Protection against accidental double runs
 
-When [Generation.php](../src/Support/Generation.php) submits a job to `tpf dev`, it sends the job ID as the `executionKey`. If the same key is submitted again, TPF returns the existing execution result instead of running the six stages a second time. You can see this proven directly in [tools/verify-connectors.py](../tools/verify-connectors.py), which posts the same job twice and asserts that none of the stages are dispatched again.
+When [Generation.php](../php/src/Support/Generation.php) submits a job to `tpf dev`, it sends the job ID as the `executionKey`. If the same key is submitted again, TPF returns the existing execution result instead of running the six stages a second time. You can see this proven directly in [tools/verify-connectors.py](../tools/verify-connectors.py), which posts the same job twice and asserts that none of the stages are dispatched again.
 
 That matters as soon as a stage calls a paid API such as ElevenLabs or OpenAI, or triggers a heavy FFmpeg render.
 
@@ -86,9 +86,9 @@ When a video falls back to a storyboard or an external provider times out, you d
 
 Because every external boundary is explicit, `php bin/console demo:verify` points TPF’s Tier-1 `llm.query` connector at a tiny deterministic loopback mock (`bin/mock-llm-server`) and swaps in silent WAV audio while still running the real `tpf dev` runtime, the real Tier-1 `llm.query` wire path, the real signed HTTP protocol, real GD slide rendering and real FFmpeg composition (when installed). You can change product rules or layout code on a flight with no Wi-Fi and still verify the full pipeline before pushing.
 
-### 6. Freedom to mix languages later without a rewrite
+### 6. Freedom to change language without a rewrite
 
-Today all six stages are PHP 8.3, because PHP handles HTTP, GD artwork, templating and orchestrating FFmpeg very cleanly. If you later want a Python stage for computer vision or a TypeScript stage for another service, TPF talks to each host over the same typed contract. You can swap or add one stage in another language without rewriting the other five PHP stages.
+The PHP edition runs all six of its stages in PHP 8.3, because PHP handles HTTP, GD artwork, templating and orchestrating FFmpeg very cleanly. The same repository also contains Node and Python editions, and all three run the **same** [pipeline.yaml](../pipeline.yaml): TPF talks to each language’s host over one typed contract, so the stages, payloads and boundaries do not change when the language does. See [Three editions, one pipeline](editions.md) for how they line up file by file.
 
 ## Skipping the EKS tax
 
@@ -104,7 +104,7 @@ flowchart TD
     Code --> Cloud["Scaled cloud or serverless later — containers or functions without rewriting PHP stages"]
 ```
 
-In this demo, production packaging is one self-contained [Dockerfile](../Dockerfile) (PHP 8.3 + FFmpeg + the native `tpf` binary — no Java runtime at all) and a 12-line [render.yaml](../render.yaml). There is no EKS cluster to patch, no sidecar mesh to debug and no queue cluster to provision just to get a reliable multi-step media service online.
+In this demo, production packaging is one self-contained [php/Dockerfile](../php/Dockerfile) (PHP 8.3 + FFmpeg + the native `tpf` binary — no Java runtime at all) and a 12-line [render.yaml](../render.yaml). There is no EKS cluster to patch, no sidecar mesh to debug and no queue cluster to provision just to get a reliable multi-step media service online.
 
 And when a workflow genuinely outgrows a single container, you are not trapped: the same typed pipeline contract can target distributed container deployments or serverless runtimes without rewriting your PHP business logic or dragging Kubernetes into every developer’s laptop.
 

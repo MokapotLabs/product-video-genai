@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Loopback host for the pure function steps, or (with `connector`) the Tier-2 media connectors."""
+import signal
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from generated.host import start_app_host  # noqa: E402
+from product_video.connector.video_connectors import VideoConnectors  # noqa: E402
+from product_video.pipeline.handlers import VideoHandlers  # noqa: E402
+from product_video.settings import setting  # noqa: E402
+
+connector = len(sys.argv) > 1 and sys.argv[1] == 'connector'
+host = start_app_host(
+    VideoHandlers(not connector),
+    VideoConnectors(connector),
+    shared_secret=setting('VIDEO_CONNECTOR_SECRET' if connector else 'VIDEO_FUNCTION_SECRET'),
+    host='127.0.0.1',
+    port=int(setting('VIDEO_CONNECTOR_PORT' if connector else 'VIDEO_FUNCTION_PORT')),
+)
+stopped = threading.Event()
+signal.signal(signal.SIGTERM, lambda *_: stopped.set())
+signal.signal(signal.SIGINT, lambda *_: stopped.set())
+stopped.wait()
+host.close()

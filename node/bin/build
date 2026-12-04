@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+# Every edition compiles the same shared pipeline.yaml.
+tpf generate --lang ts -p ../pipeline.yaml -o generated

@@ -1,8 +1,12 @@
 .git
 **/.DS_Store
 .env
-vendor
-generated
-storage
-output
+**/generated
+**/output
+**/storage
+generated_images
+php/vendor
+node/node_modules
+python/.venv
+**/__pycache__
 product-video-genai.zip

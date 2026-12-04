@@ -1,9 +1,37 @@
+# One Render Blueprint, three interchangeable editions of the same pipeline.
+# Every image is built from the repository root so it can read the shared pipeline.yaml.
+# Keep the edition you want and delete the others.
 services:
   - type: web
     name: product-video-genai-php
     runtime: docker
     plan: standard
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./php/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: LLM_DRIVER
+        value: mock
+      - key: TTS_DRIVER
+        value: elevenlabs
+  - type: web
+    name: product-video-genai-node
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./node/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: LLM_DRIVER
+        value: mock
+      - key: TTS_DRIVER
+        value: elevenlabs
+  - type: web
+    name: product-video-genai-python
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./python/Dockerfile
+    dockerContext: .
     healthCheckPath: /health
     envVars:
       - key: LLM_DRIVER

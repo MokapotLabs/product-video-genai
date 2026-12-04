@@ -1,4 +1,8 @@
-"""Exercise tpf dev across pure PHP functions, Tier-1 llm.query (with carryFields), and Tier-2 media connectors."""
+"""Exercise tpf dev across pure functions, Tier-1 llm.query (with carryFields), and Tier-2 media connectors.
+
+This check is language-neutral: a Python test double plays the foreign hosts, so it proves the shared
+pipeline.yaml and TPF's boundary rules that every edition (PHP, Node and Python) relies on.
+"""
 
 import hashlib
 import hmac
@@ -17,7 +21,10 @@ root = pathlib.Path(__file__).resolve().parents[1]
 tpf_cmd = os.getenv('TPF_BIN', 'tpf').split()
 test_without_credentials = os.getenv('VERIFY_WITHOUT_PROVIDER_KEYS') == '1'
 fixture = (root / 'fixtures/coffee-grinder.json').read_text()
-manifest = json.loads((root / 'generated/META-INF/pipeline/polyglot-manifest.json').read_text())
+_manifest_dir = tempfile.TemporaryDirectory(prefix='product-video-manifest-')
+subprocess.run([*tpf_cmd, 'generate', '--lang', 'py', '-p', str(root / 'pipeline.yaml'), '-o', _manifest_dir.name],
+               check=True, capture_output=True)
+manifest = json.loads((pathlib.Path(_manifest_dir.name) / 'META-INF/pipeline/polyglot-manifest.json').read_text())
 steps = manifest['steps']
 job = '123456789012345678901234567890ab'
 product = dict(jobId=job, title='Burr Coffee Grinder', brand='Meridian Coffee', price='EUR 129.00',
@@ -89,13 +96,13 @@ class ForeignHost(BaseHTTPRequestHandler):
         index = step['stepIndex']
         seen.append(step['stepId'])
         if index in (0, 4):
-            # Pure PHP function stages: ZERO secrets ever delivered
+            # Pure function stages: ZERO secrets ever delivered
             assert body['stepIndex'] == index and body['payload'] == expected_by_index[index], (index, body)
             assert 'secrets' not in body
             assert llm_secret not in data.decode('utf-8')
             self.send(dict(status='OK', outputTypeId=step['outputCanonicalTypeId'], payload=outputs_by_index[index]))
         else:
-            # Tier-2 PHP media connectors
+            # Tier-2 media connectors
             assert body['input'] == expected_by_index[index], (index, body.keys())
             if index == 1:
                 self.send(dict(outcome='FOUND', payload=outputs_by_index[index]))
@@ -199,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix='product-video-boundary-') as scratch:
         assert duplicate['executionId'] == run['executionId'] and duplicate['result'] == result, duplicate
         assert len(seen) == len(expected_foreign), 'Duplicate admission dispatched foreign steps again'
         assert len(llm_calls) == 1, 'Duplicate admission dispatched Tier-1 llm.query again'
-        print('PASS tpf dev executed all 7 stages (2 pure PHP + 1 Tier-1 llm.query + 4 Tier-2 media) with zero duplicate dispatch.')
+        print('PASS tpf dev executed all 7 stages (2 pure functions + 1 Tier-1 llm.query + 4 Tier-2 media) with zero duplicate dispatch.')
 
         if supports_replay:
             files = list((scratch / 'replay').glob('*.json'))

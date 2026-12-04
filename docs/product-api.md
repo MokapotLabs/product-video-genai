@@ -2,13 +2,13 @@
 
 [Back to the README](../README.md)
 
-The web server started by `php bin/console serve` exposes a small JSON API, three sample product fixtures, a single-page browser demo and byte-range media serving for generated outputs. All routing lives in [public/index.php](../public/index.php).
+The web server started by `serve` in any edition (`php bin/console serve`, `node bin/console.ts serve` or `python bin/console serve`) exposes the same small JSON API, three sample product fixtures, a single-page browser demo and byte-range media serving for generated outputs. Routing lives in [php/public/index.php](../php/public/index.php), [node/src/support/web.ts](../node/src/support/web.ts) and [python/product_video/support/web.py](../python/product_video/support/web.py) respectively.
 
 ## Endpoints
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/` | Serves the interactive browser demo ([public/demo.html](../public/demo.html)). |
+| `GET` | `/` | Serves the interactive browser demo ([web/demo.html](../web/demo.html)). |
 | `GET` | `/health` | Health check returning `{"status":"ok"}` (`200`). |
 | `GET` | `/sample.json` | Returns `fixtures/coffee-grinder.json`. |
 | `GET` | `/samples/coffee-grinder.json` | Returns the coffee grinder fixture. |
@@ -83,7 +83,7 @@ Example payload (from [fixtures/coffee-grinder.json](../fixtures/coffee-grinder.
 
 ### Field rules and limits
 
-Every field below is enforced in [IngestAndValidateProductStep.php](../src/Pipeline/IngestAndValidateProductStep.php) before any external connector runs:
+Every field below is enforced by the first pipeline stage (for example [IngestAndValidateProductStep.php](../php/src/Pipeline/IngestAndValidateProductStep.php) in the PHP edition) before any external connector runs. All three editions apply the same rules and return the same messages:
 
 | Field | Required | Rules and limits |
 | --- | --- | --- |

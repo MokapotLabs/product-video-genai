@@ -1,0 +1,25 @@
+{
+  "name": "product-video-genai-node",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Product-to-short-video demo using the TPF TypeScript foreign function host",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "sh bin/build",
+    "verify": "node bin/console.ts demo:verify",
+    "demo": "node bin/console.ts demo:run",
+    "serve": "node bin/console.ts serve",
+    "test": "node tools/verify-narration.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

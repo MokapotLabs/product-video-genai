@@ -1,0 +1,123 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/src/bootstrap.php';
+
+use ProductVideo\Support\{Generation, Job, Process, Runtime};
+
+if (PHP_VERSION_ID < 80300) {
+    fwrite(STDERR, "PHP 8.3 or later is required.\n");
+    exit(1);
+}
+$command = $argv[1] ?? '';
+if (!in_array($command, ['demo:run', 'demo:verify', 'serve'], true)) {
+    fwrite(STDERR, "Usage: php bin/console demo:run [product.json] | demo:verify | serve [host:port]\n");
+    exit(2);
+}
+$runtime = new Runtime();
+register_shutdown_function([$runtime, 'stop']);
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    pcntl_signal(SIGTERM, static fn() => exit(143));
+    pcntl_signal(SIGINT, static fn() => exit(130));
+}
+try {
+    if ($command === 'serve') {
+        $directory = PROJECT_ROOT . '/storage/runtime/' . bin2hex(random_bytes(8));
+        exit($runtime->serve($runtime->start($directory), $argv[2] ?? '127.0.0.1:' . setting('PORT', '8080'),
+            $directory . '/web.log'));
+    }
+    $verify = $command === 'demo:verify';
+    if ($verify) {
+        putenv('LLM_DRIVER=mock');
+        putenv('TTS_DRIVER=wav');
+    }
+    $source = $verify ? SHARED_ROOT . '/fixtures/coffee-grinder.json' : ($argv[2] ?? SHARED_ROOT . '/fixtures/coffee-grinder.json');
+    $json = @file_get_contents($source, length: Generation::MAX_INPUT + 1);
+    if ($json === false) {
+        throw new RuntimeException('Could not read the product fixture.');
+    }
+    $job = new Job(bin2hex(random_bytes(16)));
+    $result = Generation::submit($json, $job, $runtime->start($job->dir));
+    $runtime->stop();
+    foreach ($result['telemetry'] as $event) {
+        fwrite(STDOUT, json_encode($event, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+    }
+    $job->write('result.json', json_encode($result, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    fwrite(STDOUT, "Result: {$result['status']}\nOutput: {$job->dir}\n");
+    if (isset($result['error'])) {
+        throw new RuntimeException($result['error']);
+    }
+    if ($result['status'] === 'storyboard') {
+        fwrite(STDOUT, $result['warning'] . "\n" . file_get_contents($job->dir . '/render.sh'));
+    }
+
+    if ($verify) {
+        $expected = ['IngestAndValidateProductStep', 'FetchProductImagesQuery', 'PrepareProductArtworkCommand',
+            'ValidateShortScriptStep', 'SynthesizeVoiceoverCommand', 'ComposeVerticalVideoCommand'];
+        if (array_column($result['telemetry'], 'stage') !== $expected
+            || array_unique(array_column($result['telemetry'], 'status')) !== ['completed']) {
+            throw new RuntimeException('Expected six PHP stages (around Tier-1 llm.query) to succeed in order.');
+        }
+        $storyboard = json_decode(file_get_contents($job->dir . '/storyboard.json'), true, flags: JSON_THROW_ON_ERROR);
+        if ($storyboard['discount'] !== 'SAVE 24%' || array_column($storyboard['beats'], 'endMs') !== [3000, 11000, 15000]) {
+            throw new RuntimeException('Incorrect fixture discount or timeline.');
+        }
+        foreach ([1, 2, 3] as $i) {
+            $dimensions = getimagesize($job->dir . "/slide-$i.png");
+            if ($dimensions[0] !== 1080 || $dimensions[1] !== 1920) {
+                throw new RuntimeException('Unexpected slide dimensions.');
+            }
+        }
+        if ($result['status'] === 'rendered') {
+            $ffprobe = Process::executable(setting('FFPROBE_BIN', 'ffprobe'))
+                ?? throw new RuntimeException('ffprobe is required to verify an MP4.');
+            $raw = Process::run([$ffprobe, '-v', 'error', '-show_streams', '-show_format', '-of', 'json',
+                'video.mp4'], $job->dir, 10);
+            $media = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+            $streams = array_column($media['streams'], null, 'codec_type');
+            if ($streams['video']['codec_name'] !== 'h264' || $streams['video']['width'] !== 1080
+                || $streams['video']['height'] !== 1920 || $streams['audio']['codec_name'] !== 'aac'
+                || abs((float) $media['format']['duration'] - 15.0) > 0.1) {
+                throw new RuntimeException('Unexpected MP4 codec, dimensions or duration.');
+            }
+        } elseif (Process::executable(setting('FFMPEG_BIN', 'ffmpeg')) !== null) {
+            throw new RuntimeException('FFmpeg is installed but rendering fell back to the storyboard.');
+        } elseif (!is_file($job->dir . '/voiceover.wav') || !is_file($job->dir . '/captions.srt')
+            || !is_file($job->dir . '/render.sh')) {
+            throw new RuntimeException('Incomplete storyboard.');
+        }
+        $files = glob($job->dir . '/replay/*.json');
+        if ($files !== false && count($files) === 1) {
+            $replay = json_decode(file_get_contents($files[0]), true, flags: JSON_THROW_ON_ERROR);
+            $steps = ['Ingest And Validate Product', 'Fetch Product Images', 'Prepare Product Artwork',
+                'Generate Short Script', 'Validate Short Script', 'Synthesize Voiceover', 'Compose Vertical Video'];
+            $transitions = $replay['topology']['transitions'] ?? [];
+            if (($replay['pipeline'] ?? null) !== 'ProductVideo'
+                || ($replay['status'] ?? null) !== 'completed'
+                || array_column($replay['topology']['steps'] ?? [], 'step') !== $steps
+                || array_column($transitions, 'from') !== array_slice($steps, 0, -1)
+                || array_column($transitions, 'to') !== array_slice($steps, 1)) {
+                throw new RuntimeException('Unexpected native replay status or topology.');
+            }
+            $eventsByStep = [];
+            foreach ($replay['events'] ?? [] as $event) {
+                if (isset($event['step'], $event['event'])) {
+                    $eventsByStep[$event['step']][$event['event']] = true;
+                }
+            }
+            foreach ($steps as $step) {
+                if (!isset($eventsByStep[$step]['start'], $eventsByStep[$step]['emit'], $eventsByStep[$step]['success'])) {
+                    throw new RuntimeException("Native replay lacks start, emit, or success for $step.");
+                }
+            }
+        } elseif (is_dir($job->dir . '/replay')) {
+            throw new RuntimeException('Expected exactly one native TPF replay. See engine.log.');
+        }
+        fwrite(STDOUT, "PASS coffee-grinder-offline\n");
+    }
+} catch (Throwable $error) {
+    fwrite(STDERR, $error->getMessage() . PHP_EOL);
+    exit(1);
+}
