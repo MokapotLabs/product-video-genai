@@ -1,5 +1,5 @@
-# One Render Blueprint, three interchangeable editions of the same pipeline.
-# Every image is built from the repository root so it can read the shared pipeline.yaml.
+# One Render Blueprint, four interchangeable editions of the same pipeline.
+# Every image is built from the repository root so it can read the shared pipeline.tpl.
 # Keep the edition you want and delete the others.
 services:
   - type: web
@@ -31,6 +31,18 @@ services:
     runtime: docker
     plan: standard
     dockerfilePath: ./python/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: LLM_DRIVER
+        value: mock
+      - key: TTS_DRIVER
+        value: elevenlabs
+  - type: web
+    name: product-video-genai-spring
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./spring/Dockerfile
     dockerContext: .
     healthCheckPath: /health
     envVars:

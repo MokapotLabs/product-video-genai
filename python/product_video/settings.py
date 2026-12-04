@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-# Shared by every edition: pipeline.yaml, fixtures/, web/ and .env live one level up.
+# Shared by every edition: pipeline.tpl, fixtures/, web/ and .env live one level up.
 SHARED_ROOT = PROJECT_ROOT.parent
 
 _ENV_LINE = re.compile(r'\A([A-Z][A-Z0-9_]*)=(.*)\Z')

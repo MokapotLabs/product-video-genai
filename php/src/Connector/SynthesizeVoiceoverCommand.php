@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ProductVideo\Connector;
 
-use ProductVideo\Adapter\{ElevenLabsAdapter, OfflineWavAdapter};
+use ProductVideo\Adapter\{ElevenLabsAdapter, OfflineWavAdapter, OllamaVoiceoverAdapter};
 use ProductVideo\Support\{Job, Process, StageTelemetry};
 use ProductVideo\Video\NarrationAudio;
 use RuntimeException;
@@ -17,19 +17,19 @@ final class SynthesizeVoiceoverCommand
     {
         $job = new Job($input->prepared->product->jobId);
         $driver = setting('TTS_DRIVER', 'elevenlabs');
-        if (!in_array($driver, ['elevenlabs', 'wav'], true)) {
+        if (!in_array($driver, ['elevenlabs', 'ollama', 'wav'], true)) {
             throw new RuntimeException('Unknown TTS_DRIVER.');
         }
         $ffmpeg = Process::executable(setting('FFMPEG_BIN', 'ffmpeg'));
         $durations = null;
-        if ($driver === 'elevenlabs') {
-            if ($key === '') {
+        if ($driver !== 'wav') {
+            if ($driver === 'elevenlabs' && $key === '') {
                 $event->warning = 'Voiceover unavailable. Set an ElevenLabs API key with Text to Speech access.';
             } elseif ($ffmpeg === null) {
                 $event->warning = 'Voiceover unavailable. FFmpeg is required to assemble the narration.';
             } else {
                 try {
-                    $durations = $this->cloud($input, $job, $event, $key, $ffmpeg);
+                    $durations = $this->narrate($input, $job, $event, $driver, $key, $ffmpeg);
                 } catch (RuntimeException $error) {
                     $event->warning = 'Voiceover unavailable. ' . $error->getMessage();
                 }
@@ -37,7 +37,7 @@ final class SynthesizeVoiceoverCommand
         }
         if ($durations === null) {
             $event->adapter = 'silent-wav';
-            if ($driver === 'elevenlabs') {
+            if ($event->warning !== null) {
                 $event->warning .= ' The video uses captions without narration.';
             }
             $durations = self::BEAT_MS;
@@ -54,17 +54,24 @@ final class SynthesizeVoiceoverCommand
     }
 
     /** @return list<int> */
-    private function cloud(ScriptedProduct $input, Job $job, StageTelemetry $event, string $key, string $ffmpeg): array
+    private function narrate(
+        ScriptedProduct $input, Job $job, StageTelemetry $event, string $driver, string $key, string $ffmpeg
+    ): array
     {
-        $adapter = new ElevenLabsAdapter($key, setting('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM'),
-            setting('ELEVENLABS_MODEL', 'eleven_v4'));
+        $adapter = $driver === 'ollama' ? new OllamaVoiceoverAdapter()
+            : new ElevenLabsAdapter($key, setting('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM'),
+                setting('ELEVENLABS_MODEL', 'eleven_v4'));
+        $extension = $driver === 'ollama' ? 'wav' : 'mp3';
         $hits = $durations = [];
         $narration = '';
         $lastBeat = array_key_last($input->beats);
         foreach ($input->beats as $i => $beat) {
-            $clip = $job->dir . "/beat-$i.mp3";
-            $hits[] = $adapter->synthesize($beat->narration, $clip, self::BEAT_MS[$i]);
-            $event->cache = count(array_unique($hits)) === 1 ? $hits[0] : 'mixed';
+            $clip = $job->dir . "/beat-$i.$extension";
+            $cache = $adapter->synthesize($beat->narration, $clip, self::BEAT_MS[$i]);
+            if ($cache !== null) {
+                $hits[] = $cache;
+                $event->cache = count(array_unique($hits)) === 1 ? $hits[0] : 'mixed';
+            }
             $pcmPath = $job->dir . "/beat-$i.pcm";
             try {
                 Process::run([$ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', $clip,
@@ -72,7 +79,7 @@ final class SynthesizeVoiceoverCommand
                     $job->dir, 8, $job->dir . '/voiceover-ffmpeg.log');
                 $pcm = @file_get_contents($pcmPath, length: 60 * NarrationAudio::SAMPLE_RATE * 2 + 1);
             } catch (RuntimeException $error) {
-                throw new RuntimeException('ElevenLabs returned a clip that FFmpeg could not decode.', previous: $error);
+                throw new RuntimeException('FFmpeg could not decode the narration clip.', previous: $error);
             } finally {
                 @unlink($pcmPath);
             }
@@ -84,7 +91,7 @@ final class SynthesizeVoiceoverCommand
             $durations[] = (int) round(strlen($edited) / NarrationAudio::BYTES_PER_MILLISECOND);
         }
         $job->write('voiceover.wav', NarrationAudio::wave($narration));
-        $event->adapter = 'elevenlabs';
+        $event->adapter = $driver;
         return $durations;
     }
 }

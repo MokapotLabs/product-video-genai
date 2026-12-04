@@ -12,6 +12,7 @@ import { createWebServer } from './web.ts';
 const MEDIA_ENVIRONMENT = [
   'PATH', 'LANG', 'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
   'TTS_DRIVER', 'ELEVENLABS_VOICE_ID', 'ELEVENLABS_MODEL',
+  'OLLAMA_BASE_URL', 'OLLAMA_TTS_BASE_URL', 'OLLAMA_TTS_MODEL', 'OLLAMA_TTS_VOICE',
   'IMAGE_HOST_ALLOWLIST', 'FFMPEG_BIN', 'FFPROBE_BIN', 'FONT_PATH', 'DISPLAY_FONT_PATH',
 ];
 
@@ -48,18 +49,20 @@ function availablePort(): Promise<number> {
   });
 }
 
-/** Copy the shared pipeline.yaml, pointing the llm.query connector at the configured provider. */
+/** Copy the shared pipeline.tpl, pointing the llm.query connector at the configured provider. */
 function writeRuntimePipeline(directory: string, llm: LlmConfig): string {
   let source: string;
   try {
-    source = readFileSync(join(SHARED_ROOT, 'pipeline.yaml'), 'utf8');
+    source = readFileSync(join(SHARED_ROOT, 'pipeline.tpl'), 'utf8');
   } catch (error) {
-    throw new Error('Could not read pipeline.yaml.', { cause: error });
+    throw new Error('Could not read pipeline.tpl.', { cause: error });
   }
   for (const key of ['protocol', 'baseUri', 'model'] as const) {
-    source = source.replace(new RegExp(`^(\\s*${key}:\\s*).*$`, 'm'), (_match, prefix: string) => prefix + llm[key]);
+    const assignment = new RegExp(`^([ \t]*${key}[ \t]*=[ \t]*).*,$`, 'm');
+    if (!assignment.test(source)) throw new Error(`Could not set ${key} in runtime pipeline.tpl.`);
+    source = source.replace(assignment, (_match, prefix: string) => prefix + JSON.stringify(llm[key]) + ',');
   }
-  const target = join(directory, 'pipeline.yaml');
+  const target = join(directory, 'pipeline.tpl');
   writeFileSync(target, source);
   return target;
 }

@@ -4,13 +4,13 @@
 
 This page walks through how a single product video job travels through the system, how work is divided between pure PHP functions, TPF’s built-in Tier-1 `llm.query` connector and Tier-2 PHP media connectors, and where to go when you want to change something. If you want the broader rationale behind these choices first, see [Why TPF works well for PHP teams](why-tpf-for-php.md).
 
-The walkthrough uses the PHP edition and links to its files. The Node and Python editions run the same shared [pipeline.yaml](../pipeline.yaml) with the same processes, stages and boundaries; [Three editions, one pipeline](editions.md) lists the matching file in each language.
+The walkthrough uses the PHP edition and links to its files. The Node, Python and Spring Boot editions run the same shared [pipeline.tpl](../pipeline.tpl) with the same processes, stages and boundaries; [Four editions, one pipeline](editions.md) lists the matching file in each language.
 
 ## Follow one job
 
 When a request arrives from the browser UI, the HTTP API or the CLI, the PHP entry point assigns a fresh 32-character hex job ID. [Generation.php](../php/src/Support/Generation.php) then submits a typed `VideoRequest` to the local TPF runtime at `POST /runs`, using tenant `default` and the job ID as its `executionKey`.
 
-From there, TPF orchestrates all seven stages in the order declared in [pipeline.yaml](../pipeline.yaml), passing each stage’s typed output as the next stage’s input. Stage 4 (`Generate Short Script`) runs directly inside TPF’s built-in Tier-1 `llm.query` connector against Ollama, OpenAI, Anthropic or the local offline mock, while pure PHP rules and local media stages execute on their dedicated loopback hosts.
+From there, TPF orchestrates all seven stages in the order declared in [pipeline.tpl](../pipeline.tpl), passing each stage’s typed output as the next stage’s input. Stage 4 (`Generate Short Script`) runs directly inside TPF’s built-in Tier-1 `llm.query` connector against Ollama, OpenAI, Anthropic or the local offline mock, while pure PHP rules and local media stages execute on their dedicated loopback hosts.
 
 ```mermaid
 sequenceDiagram
@@ -62,12 +62,12 @@ Keeping decisions in code that takes values and returns values, while placing tr
 
 TPF separates external boundaries into two practical categories here:
 
-- **Tier-1 built-in protocol connectors** (like `llm.query`) run directly inside the native `tpf` binary using standard JSON-over-HTTP protocols. For `Generate Short Script`, `pipeline.yaml` declares `promptPath: product` and `carryFields: { prepared: "." }`, so TPF projects only `{"beats": [...]}` to the model’s JSON Schema, keeps trusted fields (`jobId`, `affiliateUrl`, `slides`) out of the model’s hands, and merges `prepared` back in before canonical validation.
+- **Tier-1 built-in protocol connectors** (like `llm.query`) run directly inside the native `tpf` binary using standard JSON-over-HTTP protocols. For `Generate Short Script`, `pipeline.tpl` declares `promptPath: product` and `carryFields: { prepared: "." }`, so TPF projects only `{"beats": [...]}` to the model’s JSON Schema, keeps trusted fields (`jobId`, `affiliateUrl`, `slides`) out of the model’s hands, and merges `prepared` back in before canonical validation.
 - **Tier-2 custom PHP connectors** (`polyglot.connector`) handle local libraries and app-specific media workflows that belong in PHP: SSRF-checked image staging (**Query**), GD artwork (**Command**), ElevenLabs + FFmpeg narration editing (**Command**) and FFmpeg video composition (**Command**). TPF attaches a `dispatchIdentity` (including an idempotency key) to every Command dispatch.
 
 ### The seven stages in order
 
-| # | Stage in `pipeline.yaml` | Boundary | Timeout | What it produces |
+| # | Stage in `pipeline.tpl` | Boundary | Timeout | What it produces |
 | --- | --- | --- | --- | --- |
 | 1 | Ingest And Validate Product | Pure PHP [Function](../php/src/Pipeline/IngestAndValidateProductStep.php) | — | `ProductDetails` with normalised price, `SAVE N%` badge, specs and frames. |
 | 2 | Fetch Product Images | Tier-2 PHP [Query](../php/src/Connector/ProductImageQuery.php) (`image-io`) | 18 s | `FetchedProduct` with staged image filenames, or empty entries when fallback artwork will be generated locally. |
@@ -81,12 +81,12 @@ All seven stages are `ONE_TO_ONE`: each takes one typed payload and returns one 
 
 You will see two related views when inspecting a run:
 
-- The **native replay** (`replay/*.json`, when enabled on `tpf dev`) uses all seven authored names from [pipeline.yaml](../pipeline.yaml) (including Tier-1 `Generate Short Script`).
+- The **native replay** (`replay/*.json`, when enabled on `tpf dev`) uses all seven authored names from [pipeline.tpl](../pipeline.tpl) (including Tier-1 `Generate Short Script`).
 - The **PHP stage telemetry** (`telemetry.jsonl`) records the six PHP-executed stages (`IngestAndValidateProductStep`, `FetchProductImagesQuery`, `PrepareProductArtworkCommand`, `ValidateShortScriptStep`, `SynthesizeVoiceoverCommand`, `ComposeVerticalVideoCommand`).
 
 ## Where to make a change
 
-Treat each edition's `generated/` folder as build output rather than source code. Whenever you change a stage, connector operation or typed payload in the shared [pipeline.yaml](../pipeline.yaml), run `bin/build` in **every** edition you keep, then run `python3 tools/check-shared-contract.py` from the repository root to confirm that none is stale:
+Treat each edition's `generated/` folder as build output rather than source code. Whenever you change a stage, connector operation or typed payload in the shared [pipeline.tpl](../pipeline.tpl), run `bin/build` in **every** edition you keep, then run `python3 tools/check-shared-contract.py` from the repository root to confirm that none is stale:
 
 ```sh
 (cd php && bin/build) && (cd node && bin/build) && (cd python && bin/build)
@@ -97,12 +97,12 @@ Then update the handwritten bindings in [VideoHandlers.php](../php/src/Pipeline/
 
 | What you want to change | Where to start |
 | --- | --- |
-| Accept a new product field or adjust savings calculation | [IngestAndValidateProductStep.php](../php/src/Pipeline/IngestAndValidateProductStep.php). Update `pipeline.yaml` and run `bin/build` if later stages need the new field. |
-| Adjust the LLM system prompt, temperature or token budget | The `script-llm` binding in [pipeline.yaml](../pipeline.yaml) (executed directly by TPF’s Tier-1 `llm.query` connector). |
+| Accept a new product field or adjust savings calculation | [IngestAndValidateProductStep.php](../php/src/Pipeline/IngestAndValidateProductStep.php). Update `pipeline.tpl` and run `bin/build` if later stages need the new field. |
+| Adjust the LLM system prompt, temperature or token budget | The `script-llm` binding in [pipeline.tpl](../pipeline.tpl) (executed directly by TPF’s Tier-1 `llm.query` connector). |
 | Adjust spoken beat rules or offline fallback script | [ValidateShortScriptStep.php](../php/src/Pipeline/ValidateShortScriptStep.php), [ScriptFormat.php](../php/src/Adapter/ScriptFormat.php) and [MockScriptAdapter.php](../php/src/Adapter/MockScriptAdapter.php). |
 | Change narration trimming, pacing or TTS provider | [SynthesizeVoiceoverCommand.php](../php/src/Connector/SynthesizeVoiceoverCommand.php), [VoiceoverAdapter.php](../php/src/Adapter/VoiceoverAdapter.php) and [NarrationAudio.php](../php/src/Video/NarrationAudio.php). Captions and shot durations follow the beat timings produced here. |
 | Change slide typography, layout or Ken Burns motion | [SlideArtwork.php](../php/src/Video/SlideArtwork.php) and [ComposeVideoCommand.php](../php/src/Connector/ComposeVideoCommand.php). |
 | Change image allowlist or download limits | [ProductImageQuery.php](../php/src/Connector/ProductImageQuery.php). |
 | Change HTTP routes, response shape or the demo page | [php/public/index.php](../php/public/index.php), [Generation.php](../php/src/Support/Generation.php) and [web/demo.html](../web/demo.html). |
 
-After changing domain or media behaviour, run `demo:verify` for the edition you changed and test a fixture affected by your change. If the change is meant to apply everywhere, mirror it in the other editions using the file map in [Three editions, one pipeline](editions.md). After changing a generated contract or runtime binding, also run the [signed protocol check](operations.md#verify-a-change). Remember that a **native replay** is TPF’s execution record of what happened; it does not embed media bytes or guarantee that a paid external call can be re-executed free of charge.
+After changing domain or media behaviour, run `demo:verify` for the edition you changed and test a fixture affected by your change. If the change is meant to apply everywhere, mirror it in the other editions using the file map in [Four editions, one pipeline](editions.md). After changing a generated contract or runtime binding, also run the [signed protocol check](operations.md#verify-a-change). Remember that a **native replay** is TPF’s execution record of what happened; it does not embed media bytes or guarantee that a paid external call can be re-executed free of charge.

@@ -1,7 +1,7 @@
 """Exercise tpf dev across pure functions, Tier-1 llm.query (with carryFields), and Tier-2 media connectors.
 
 This check is language-neutral: a Python test double plays the foreign hosts, so it proves the shared
-pipeline.yaml and TPF's boundary rules that every edition (PHP, Node and Python) relies on.
+pipeline.tpl and TPF's boundary rules that every edition (PHP, Node and Python) relies on.
 """
 
 import hashlib
@@ -22,7 +22,7 @@ tpf_cmd = os.getenv('TPF_BIN', 'tpf').split()
 test_without_credentials = os.getenv('VERIFY_WITHOUT_PROVIDER_KEYS') == '1'
 fixture = (root / 'fixtures/coffee-grinder.json').read_text()
 _manifest_dir = tempfile.TemporaryDirectory(prefix='product-video-manifest-')
-subprocess.run([*tpf_cmd, 'generate', '--lang', 'py', '-p', str(root / 'pipeline.yaml'), '-o', _manifest_dir.name],
+subprocess.run([*tpf_cmd, 'generate', '--lang', 'py', '-p', str(root / 'pipeline.tpl'), '-o', _manifest_dir.name],
                check=True, capture_output=True)
 manifest = json.loads((pathlib.Path(_manifest_dir.name) / 'META-INF/pipeline/polyglot-manifest.json').read_text())
 steps = manifest['steps']
@@ -149,18 +149,20 @@ Thread(target=llm_mock.serve_forever, daemon=True).start()
 
 with tempfile.TemporaryDirectory(prefix='product-video-boundary-') as scratch:
     scratch = pathlib.Path(scratch)
-    runtime_yaml = scratch / 'pipeline.yaml'
-    yaml_text = (root / 'pipeline.yaml').read_text()
-    yaml_text = re.sub(r'^(\s*protocol:\s*).*$', r'\1openai', yaml_text, count=1, flags=re.M)
-    yaml_text = re.sub(r'^(\s*baseUri:\s*).*$', rf'\1http://127.0.0.1:{llm_mock.server_port}/v1', yaml_text, count=1, flags=re.M)
-    yaml_text = re.sub(r'^(\s*model:\s*).*$', r'\1product-video-test', yaml_text, count=1, flags=re.M)
-    runtime_yaml.write_text(yaml_text)
+    runtime_pipeline = scratch / 'pipeline.tpl'
+    source = (root / 'pipeline.tpl').read_text(encoding='utf-8')
+    for key, value in {'protocol': 'openai', 'baseUri': f'http://127.0.0.1:{llm_mock.server_port}/v1',
+                       'model': 'product-video-test'}.items():
+        source, count = re.subn(rf'^([ \t]*{key}[ \t]*=[ \t]*).*,$',
+                                lambda m: m.group(1) + json.dumps(value) + ',', source, count=1, flags=re.M)
+        assert count == 1, f'Could not set {key} in runtime pipeline.tpl'
+    runtime_pipeline.write_text(source, encoding='utf-8')
 
     help_text = subprocess.run([*tpf_cmd, 'dev', '--help'], capture_output=True, text=True, check=False).stdout
     supports_replay = '--replay-dir' in help_text
 
     host_url = f'http://127.0.0.1:{foreign_host.server_port}'
-    args = [*tpf_cmd, 'dev', '-p', str(runtime_yaml), '--function-host', host_url,
+    args = [*tpf_cmd, 'dev', '-p', str(runtime_pipeline), '--function-host', host_url,
             '--connector-host', host_url, '--port', '0', '--max-retries', '0',
             '--data-dir', str(scratch / 'dev-state')]
     if supports_replay:

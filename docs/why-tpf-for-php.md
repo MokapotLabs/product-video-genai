@@ -23,7 +23,7 @@ Code that **decides what a product means** — checking currencies, computing th
 
 Code that **talks to the outside world** sits cleanly at the edges in two flavours:
 
-- **Standard protocols built into TPF (Tier 1)**: calling Ollama, OpenAI or Anthropic for structured JSON scripts is handled directly by TPF’s built-in `llm.query` connector declared in [pipeline.yaml](../pipeline.yaml) — zero PHP HTTP client code and zero LLM API keys in any PHP process.
+- **Standard protocols built into TPF (Tier 1)**: calling Ollama, OpenAI or Anthropic for structured JSON scripts is handled directly by TPF’s built-in `llm.query` connector declared in [pipeline.tpl](../pipeline.tpl) — zero PHP HTTP client code and zero LLM API keys in any PHP process.
 - **App-specific local media work (Tier 2)**: downloading allowlisted photos, drawing GD slides, editing ElevenLabs clips and running FFmpeg live in focused PHP connector classes.
 
 ```mermaid
@@ -47,9 +47,9 @@ In software architecture, this split has a formal name: **Functional Core, Imper
 
 ### 1. One readable blueprint, typed PHP everywhere
 
-Open [pipeline.yaml](../pipeline.yaml) and you can see the entire seven-stage flow in one screen: every stage name, every connector timeout, the built-in `llm.query` contract (including `carryFields`, which keeps trusted product fields out of the model’s schema so an LLM cannot tamper with `jobId` or `affiliateUrl`) and every data structure passed between stages.
+Open [pipeline.tpl](../pipeline.tpl) and you can see the entire seven-stage flow in one screen: every stage name, every connector timeout, the built-in `llm.query` contract (including `carryFields`, which keeps trusted product fields out of the model’s schema so an LLM cannot tamper with `jobId` or `affiliateUrl`) and every data structure passed between stages.
 
-Running `bin/build` in `php/` invokes `tpf generate --lang php -p ../pipeline.yaml` and produces (the Node and Python editions get the same three things for their language):
+Running `bin/build` in `php/` invokes `tpf generate --lang php -p ../pipeline.tpl` and produces (the Node and Python editions get the same three things for their language):
 
 - `generated/types.php`: strongly typed PHP 8.3 readonly DTOs (`VideoRequest`, `ProductDetails`, `ScriptedProduct`, `VideoResult` and friends), so your IDE catches field typos before a job ever runs.
 - `generated/host.php`: the signed loopback HTTP host that dispatches incoming calls to your PHP classes.
@@ -88,17 +88,17 @@ Because every external boundary is explicit, `php bin/console demo:verify` point
 
 ### 6. Freedom to change language without a rewrite
 
-The PHP edition runs all six of its stages in PHP 8.3, because PHP handles HTTP, GD artwork, templating and orchestrating FFmpeg very cleanly. The same repository also contains Node and Python editions, and all three run the **same** [pipeline.yaml](../pipeline.yaml): TPF talks to each language’s host over one typed contract, so the stages, payloads and boundaries do not change when the language does. See [Three editions, one pipeline](editions.md) for how they line up file by file.
+The PHP edition runs all six of its stages in PHP 8.3, because PHP handles HTTP, GD artwork, templating and orchestrating FFmpeg very cleanly. The same repository also contains Node, Python and Spring Boot editions, and all four run the **same** [pipeline.tpl](../pipeline.tpl): TPF talks to each language’s host over one typed contract, so the stages, payloads and boundaries do not change when the language does. See [Four editions, one pipeline](editions.md) for how they line up file by file.
 
 ## Skipping the EKS tax
 
 If you have had to keep an application running on Amazon EKS, you already know how much engineering time goes into things that never show up for customers: Kubernetes minor-version upgrades, node group sizing, IAM role plumbing, Ingress controllers, Helm chart drift, pod eviction tuning and wiring up queues and dead-letter topics just so a multi-step job survives restarts.
 
-TPF approaches deployment from the other direction. Because [pipeline.yaml](../pipeline.yaml) describes *what* the workflow does separately from *where* it runs, your PHP stages do not import AWS SDKs, queue clients or cluster-specific hooks.
+TPF approaches deployment from the other direction. Because [pipeline.tpl](../pipeline.tpl) describes *what* the workflow does separately from *where* it runs, your PHP stages do not import AWS SDKs, queue clients or cluster-specific hooks.
 
 ```mermaid
 flowchart TD
-    Code["Your PHP stages and pipeline.yaml"]
+    Code["Your PHP stages and pipeline.tpl"]
     Code --> Local["Laptop via tpf dev — single binary, local state, instant replay"]
     Code --> Container["Container host via Docker or Render — zero JVM, one container, one /health port"]
     Code --> Cloud["Scaled cloud or serverless later — containers or functions without rewriting PHP stages"]

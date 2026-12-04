@@ -26,7 +26,7 @@ RUN set -eu; \
     unzip -q "$archive"; \
     install -m 0755 "$name/bin/tpf" /usr/local/bin/tpf
 
-# Build from the repository root so the shared pipeline.yaml, fixtures and web UI are in context:
+# Build from the repository root so the shared pipeline.tpl, fixtures and web UI are in context:
 #   docker build -f node/Dockerfile -t product-video-genai-node .
 FROM node:24-trixie-slim
 RUN apt-get update \
@@ -35,13 +35,13 @@ RUN apt-get update \
 COPY --from=tpf-cli /usr/local/bin/tpf /usr/local/bin/tpf
 ENV PORT=8080 NODE_ENV=production
 WORKDIR /app
-COPY pipeline.yaml ./
+COPY pipeline.tpl ./
 COPY fixtures fixtures
 COPY web web
 WORKDIR /app/node
 COPY node/package.json node/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-RUN tpf generate --lang ts -p ../pipeline.yaml -o generated
+RUN tpf generate --lang ts -p ../pipeline.tpl -o generated
 COPY node/bin bin
 COPY node/src src
 COPY node/tools tools

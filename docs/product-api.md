@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-The web server started by `serve` in any edition (`php bin/console serve`, `node bin/console.ts serve` or `python bin/console serve`) exposes the same small JSON API, three sample product fixtures, a single-page browser demo and byte-range media serving for generated outputs. Routing lives in [php/public/index.php](../php/public/index.php), [node/src/support/web.ts](../node/src/support/web.ts) and [python/product_video/support/web.py](../python/product_video/support/web.py) respectively.
+Run `serve` in any edition to expose the same JSON API, three sample fixtures, browser demo and byte-range media serving. The routing lives in [PHP](../php/public/index.php), [Node](../node/src/support/web.ts), [Python](../python/product_video/support/web.py) and [Spring Boot](../spring/src/main/java/demo/video/WebApi.java).
 
 ## Endpoints
 
@@ -83,7 +83,7 @@ Example payload (from [fixtures/coffee-grinder.json](../fixtures/coffee-grinder.
 
 ### Field rules and limits
 
-Every field below is enforced by the first pipeline stage (for example [IngestAndValidateProductStep.php](../php/src/Pipeline/IngestAndValidateProductStep.php) in the PHP edition) before any external connector runs. All three editions apply the same rules and return the same messages:
+Every field below is enforced by the first pipeline stage (for example [IngestAndValidateProductStep.php](../php/src/Pipeline/IngestAndValidateProductStep.php) in the PHP edition) before any external connector runs. All four editions apply the same rules and return the same messages:
 
 | Field | Required | Rules and limits |
 | --- | --- | --- |

@@ -160,29 +160,22 @@ final class Runtime
     /** @param array{protocol: string, baseUri: string, model: string} $llm */
     private function writeRuntimePipeline(string $directory, array $llm): string
     {
-        $source = file_get_contents(SHARED_ROOT . '/pipeline.yaml');
+        $source = file_get_contents(SHARED_ROOT . '/pipeline.tpl');
         if ($source === false) {
-            throw new RuntimeException('Could not read pipeline.yaml.');
+            throw new RuntimeException('Could not read pipeline.tpl.');
         }
-        $updated = preg_replace(
-            [
-                '/^(\s*protocol:\s*).*$/m',
-                '/^(\s*baseUri:\s*).*$/m',
-                '/^(\s*model:\s*).*$/m',
-            ],
-            [
-                '${1}' . $llm['protocol'],
-                '${1}' . $llm['baseUri'],
-                '${1}' . $llm['model'],
-            ],
-            $source,
-            1
-        );
-        if (!is_string($updated)) {
-            throw new RuntimeException('Could not render runtime pipeline.yaml.');
+        foreach ($llm as $key => $value) {
+            $literal = json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $source = preg_replace_callback('/^([ \t]*' . $key . '[ \t]*=[ \t]*).*,$/m',
+                static fn(array $match): string => $match[1] . $literal . ',', $source, 1, $count);
+            if ($source === null || $count !== 1) {
+                throw new RuntimeException("Could not set $key in runtime pipeline.tpl.");
+            }
         }
-        $target = $directory . '/pipeline.yaml';
-        file_put_contents($target, $updated);
+        $target = $directory . '/pipeline.tpl';
+        if (file_put_contents($target, $source) === false) {
+            throw new RuntimeException('Could not write runtime pipeline.tpl.');
+        }
         return $target;
     }
 
@@ -200,6 +193,7 @@ final class Runtime
         return array_intersect_key(getenv(), array_flip([
             'PATH', 'LANG', 'TMPDIR', 'CURL_CA_BUNDLE', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
             'TTS_DRIVER', 'ELEVENLABS_VOICE_ID', 'ELEVENLABS_MODEL',
+            'OLLAMA_BASE_URL', 'OLLAMA_TTS_BASE_URL', 'OLLAMA_TTS_MODEL', 'OLLAMA_TTS_VOICE',
             'IMAGE_HOST_ALLOWLIST', 'FFMPEG_BIN', 'FFPROBE_BIN', 'FONT_PATH', 'DISPLAY_FONT_PATH',
         ]));
     }

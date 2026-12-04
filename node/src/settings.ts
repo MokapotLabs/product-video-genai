@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-// Shared by every edition: pipeline.yaml, fixtures/, web/ and .env live one level up.
+// Shared by every edition: pipeline.tpl, fixtures/, web/ and .env live one level up.
 export const SHARED_ROOT = dirname(PROJECT_ROOT);
 
 /** Read the shared .env file without overriding variables that are already set. */

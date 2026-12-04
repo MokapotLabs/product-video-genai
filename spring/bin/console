@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+exec java -Djava.awt.headless=true -jar target/product-video-spring.jar "$@"

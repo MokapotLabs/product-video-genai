@@ -10,3 +10,4 @@ php/vendor/
 node/node_modules/
 python/.venv/
 **/__pycache__/
+spring/target/

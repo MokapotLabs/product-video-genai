@@ -18,6 +18,7 @@ from . import net, process, web
 _MEDIA_ENVIRONMENT = (
     'PATH', 'LANG', 'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
     'TTS_DRIVER', 'ELEVENLABS_VOICE_ID', 'ELEVENLABS_MODEL',
+    'OLLAMA_BASE_URL', 'OLLAMA_TTS_BASE_URL', 'OLLAMA_TTS_MODEL', 'OLLAMA_TTS_VOICE',
     'IMAGE_HOST_ALLOWLIST', 'FFMPEG_BIN', 'FFPROBE_BIN', 'FONT_PATH', 'DISPLAY_FONT_PATH',
 )
 
@@ -169,14 +170,17 @@ class Runtime:
 
 
 def _write_runtime_pipeline(directory: Path, llm: dict[str, str]) -> Path:
-    """Copy the shared pipeline.yaml, pointing the llm.query connector at the configured provider."""
+    """Copy the shared pipeline.tpl, pointing the llm.query connector at the configured provider."""
     try:
-        source = (SHARED_ROOT / 'pipeline.yaml').read_text(encoding='utf-8')
+        source = (SHARED_ROOT / 'pipeline.tpl').read_text(encoding='utf-8')
     except OSError as error:
-        raise RuntimeError('Could not read pipeline.yaml.') from error
+        raise RuntimeError('Could not read pipeline.tpl.') from error
     for key in ('protocol', 'baseUri', 'model'):
-        source = re.sub(rf'^(\s*{key}:\s*).*$', lambda m, v=llm[key]: m.group(1) + v, source, count=1, flags=re.M)
-    target = directory / 'pipeline.yaml'
+        source, count = re.subn(rf'^([ \t]*{key}[ \t]*=[ \t]*).*,$',
+                                lambda m: m.group(1) + json.dumps(llm[key]) + ',', source, count=1, flags=re.M)
+        if count != 1:
+            raise RuntimeError(f'Could not set {key} in runtime pipeline.tpl.')
+    target = directory / 'pipeline.tpl'
     target.write_text(source, encoding='utf-8')
     return target
 

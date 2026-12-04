@@ -2,14 +2,15 @@
 declare(strict_types=1);
 
 define('PROJECT_ROOT', dirname(__DIR__));
-// Shared by every edition: pipeline.yaml, fixtures/, web/ and .env live one level up.
+// Shared by every edition: pipeline.tpl, fixtures/, web/ and .env live one level up.
 define('SHARED_ROOT', dirname(PROJECT_ROOT));
 if (is_file(PROJECT_ROOT . '/vendor/autoload.php')) {
     require PROJECT_ROOT . '/vendor/autoload.php';
 } else {
     spl_autoload_register(static function (string $class): void {
-        if (str_starts_with($class, 'ProductVideo\\')) {
-            require PROJECT_ROOT . '/src/' . str_replace('\\', '/', substr($class, 11)) . '.php';
+        $prefix = 'ProductVideo\\';
+        if (str_starts_with($class, $prefix)) {
+            require PROJECT_ROOT . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
         }
     });
 }

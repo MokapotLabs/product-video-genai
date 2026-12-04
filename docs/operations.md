@@ -10,14 +10,15 @@ You need the shared tools once, plus the runtime for whichever edition you use.
 
 | Requirement | Why it is needed |
 | --- | --- |
-| `tpf` CLI | Compiles [pipeline.yaml](../pipeline.yaml) into each language’s types and host (`tpf generate`) and runs the local pipeline runtime with built-in Tier-1 `llm.query` (`tpf dev`). Node and Python also accept a `TPF_BIN` command, for example a locally built CLI. |
+| TPL-capable `tpf` CLI | Compiles [pipeline.tpl](../pipeline.tpl) into each language’s types and host (`tpf generate`) and runs the local pipeline runtime with built-in Tier-1 `llm.query` (`tpf dev`). Node and Python also accept a `TPF_BIN` command, for example a locally built CLI. |
 | FFmpeg (`libx264`, `drawtext`) and `ffprobe` | Encodes 1080 × 1920 MP4 videos and decodes ElevenLabs narration clips. Optional if you only want storyboard bundles, though `ffprobe` is used by `demo:verify` when FFmpeg is present. |
 | PHP edition: PHP 8.3+ (64-bit) with `curl` and `gd` (FreeType, JPEG, PNG, WebP) | Runs the web server, CLI, generated hosts and GD slide artwork. `pcntl` is optional locally and enables clean `SIGINT`/`SIGTERM` shutdown. |
 | Node edition: Node 22.18+ and npm | Runs the TypeScript sources directly (built-in type stripping) and installs `@napi-rs/canvas` for slide artwork. |
 | Python edition: Python 3.12+ | Runs the sources with the standard library; `pip install -r requirements.txt` adds Pillow for slide artwork. |
+| Spring Boot edition: JDK 25, Maven and TrueType fonts | Builds and runs the Spring Boot application and its two signed host processes. Java2D draws the artwork. Install cURL for allow-listed image downloads. |
 | Python 3 (any edition) | Runs the language-neutral checks in [tools/](../tools). |
 
-Note what is **not** on that list: no Java JDK, no Maven, no Redis or RabbitMQ, and no local Kubernetes cluster.
+The Spring Boot edition requires a JDK and Maven for its application build. The native TPF runtime is shared across editions.
 
 ## Configuring drivers
 
@@ -25,7 +26,7 @@ Copy `.env.example` to `.env` at the repository root for local runs; every editi
 
 | Variable | Default | Options and behaviour |
 | --- | --- | --- |
-| `LLM_DRIVER` | `ollama` | `ollama`, `openai`, `anthropic` or `mock`. Executed directly by TPF’s built-in Tier-1 `llm.query` connector (`script-llm` in `pipeline.yaml`). In `mock` mode, each edition's runtime launcher starts its own loopback OpenAI-compatible mock server (`bin/mock-llm-server`) so offline runs still exercise the real Tier-1 wire path. |
+| `LLM_DRIVER` | `ollama` | `ollama`, `openai`, `anthropic` or `mock`. Executed directly by TPF’s built-in Tier-1 `llm.query` connector (`script-llm` in `pipeline.tpl`). In `mock` mode, each runtime launcher starts a loopback OpenAI-compatible mock server so offline runs still exercise the real Tier-1 wire path. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local Ollama endpoint when `LLM_DRIVER=ollama`. |
 | `OLLAMA_MODEL` | `gemma4:12b-it-qat` | Ollama model name. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible chat completions base URL when `LLM_DRIVER=openai`. |
@@ -34,10 +35,13 @@ Copy `.env.example` to `.env` at the repository root for local runs; every editi
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com/v1` | Anthropic Messages API base URL when `LLM_DRIVER=anthropic`. |
 | `ANTHROPIC_API_KEY` | *(empty)* | Passed to `tpf dev` as host-only `--connector-secret llm-api-key=...` when `LLM_DRIVER=anthropic`. Never leaves TPF and never enters any edition's processes. |
 | `ANTHROPIC_MODEL` | `claude-sonnet-4-5` | Claude model name sent to `ANTHROPIC_BASE_URL`. |
-| `TTS_DRIVER` | `elevenlabs` | `elevenlabs` or `wav`. If `elevenlabs` is selected without a key, without FFmpeg or when a request fails, the voiceover connector falls back to silent WAV audio (`silent-wav`) with default `[3000, 8000, 4000]` ms beat timings and attaches a warning. |
+| `TTS_DRIVER` | `elevenlabs` | `elevenlabs` for hosted speech, `ollama` for local Phonon speech, or `wav` for silent audio. A missing key for ElevenLabs, a speech request failure or missing FFmpeg falls back to silent WAV with a warning and default beat timings. |
 | `ELEVENLABS_API_KEY` | *(empty)* | Passed to `tpf dev` as a scoped `--connector-secret` (`elevenlabs-api-key`) only when `TTS_DRIVER=elevenlabs`. Never exposed to the pure function host. |
 | `ELEVENLABS_VOICE_ID` | `21m00Tcm4TlvDq8ikWAM` | ElevenLabs voice ID. |
 | `ELEVENLABS_MODEL` | `eleven_v4` | ElevenLabs synthesis model. Generated clips are cached locally under `<edition>/storage/cache/tts/` to avoid paying twice for identical narration lines. |
+| `OLLAMA_TTS_BASE_URL` | `OLLAMA_BASE_URL` | Ollama server for speech. The voiceover connector posts to `/v1/audio/speech`. Use a host-reachable URL when the edition runs in a container. |
+| `OLLAMA_TTS_MODEL` | `phonon` | Pull the model on the Ollama host before running. |
+| `OLLAMA_TTS_VOICE` | `Freya` | Voice requested from the selected model. Use `default` if your model tag only ships one voice. |
 | `IMAGE_HOST_ALLOWLIST` | *(empty)* | Comma-separated HTTPS hostnames allowed for remote `frames[].imageUrl` downloads. When empty, the demo uses bundled/generated slides. Allowed hosts are still restricted to port 443, public global IP addresses, 5 MB max size, 12 megapixels max and JPEG/PNG/WebP formats (see the image query connector in each edition). |
 | `FFMPEG_BIN` | `ffmpeg` | Path to FFmpeg, or set `FFMPEG_BIN=off` to exercise the storyboard fallback path on purpose. |
 | `FFPROBE_BIN` | `ffprobe` | Path to `ffprobe` used by `demo:verify`. |
@@ -45,21 +49,23 @@ Copy `.env.example` to `.env` at the repository root for local runs; every editi
 | `PORT` | `8080` | Port used by `serve` when no `host:port` argument is given. |
 | `PHP_CLI_SERVER_WORKERS` | `2` (in Docker) | PHP edition only: number of PHP built-in server workers handling HTTP requests. |
 
+To run both models locally, use a speech-capable [Ollama installation on Apple Silicon](https://ollama.com/library/phonon), pull `phonon`, and set `LLM_DRIVER=ollama` and `TTS_DRIVER=ollama`. FFmpeg resamples each WAV before the shared speech trimming and beat alignment. Ollama mode needs no API key. ElevenLabs retains its own disk cache.
+
 ## Deploying with Docker or Render
 
-Each edition ships a zero-JVM Dockerfile ([php/Dockerfile](../php/Dockerfile), [node/Dockerfile](../node/Dockerfile) and [python/Dockerfile](../python/Dockerfile)), and [render.yaml](../render.yaml) describes all three. There are no sidecar containers, Ingress rules or cluster manifests to maintain.
+Each edition has a Dockerfile for [PHP](../php/Dockerfile), [Node](../node/Dockerfile), [Python](../python/Dockerfile) or [Spring Boot](../spring/Dockerfile). [render.yaml](../render.yaml) defines the four services. Spring Boot builds with Maven and runs with a JRE in its final image. All editions run the native TPF binary.
 
-The images are built from the **repository root**, not from the edition folder, because each one needs the shared `pipeline.yaml`, `fixtures/` and `web/`. At build time, every Dockerfile:
+The images are built from the **repository root**, not from the edition folder, because each one needs the shared `pipeline.tpl`, `fixtures/` and `web/`. At build time, every Dockerfile:
 
 1. Downloads the checksum-verified native `tpf` binary for `linux-x86_64` or `linux-aarch_64`.
-2. Installs its language runtime (PHP 8.3 with `gd`, Node 24 or Python 3.13), FFmpeg, DejaVu fonts and `tini`.
-3. Copies the shared files, runs `tpf generate` for its language against `../pipeline.yaml` and runs its fast unit check.
+2. Installs its language runtime (PHP 8.3 with `gd`, Node 24, Python 3.13 or Java 25), FFmpeg, DejaVu fonts and `tini`.
+3. Copies the shared files, runs `tpf generate` for its language against `../pipeline.tpl` and runs its fast unit check.
 4. Drops root privileges and starts `serve 0.0.0.0:${PORT}` under `tini`.
 
 ```mermaid
 flowchart LR
     Client["Browser or API caller"] -->|"HTTPS on PORT 8080"| Web["Edition web server (/health and /api/v1/videos/generate)"]
-    subgraph Container["Inside one zero-JVM container (Render or Docker)"]
+    subgraph Container["Inside one container (Render or Docker)"]
         Web --> TPF["tpf dev runtime + Tier-1 llm.query (loopback)"]
         TPF --> Fn["Function host (loopback)"]
         TPF --> Conn["Media connector host and FFmpeg (loopback)"]
@@ -68,7 +74,7 @@ flowchart LR
 
 ### Build and run locally with Docker
 
-From the repository root, choose `php`, `node` or `python`:
+From the repository root, choose `php`, `node`, `python` or `spring`:
 
 ```sh
 docker build -f php/Dockerfile -t product-video-genai-php .
@@ -78,7 +84,7 @@ docker run --rm -p 8080:8080 \
   product-video-genai-php
 ```
 
-To pin a specific `tpf` CLI release at build time, pass `--build-arg TPF_CLI_VERSION=v<version>`.
+The selected [native CLI archive](https://github.com/The-Pipeline-Framework/pipelineframework-cli/releases) needs TPL support. Docker uses the `latest` prerelease by default. To select a compatible version explicitly, pass `--build-arg TPF_CLI_VERSION=v<version>`. The `v26.12.2` archive cannot build this checkout.
 
 ### Deploy on Render
 
@@ -133,7 +139,7 @@ Exercises silence trimming and WAV header framing, runs product validation, the 
 python3 tools/check-shared-contract.py
 ```
 
-Confirms that the repository tracks only the root `pipeline.yaml`, that it compiles to an identical contract for PHP, TypeScript and Python, and that no edition's `generated/` folder is stale. See [Three editions, one pipeline](editions.md).
+Confirms that the checkout contains only the root `pipeline.tpl` as its pipeline source, that it compiles to an identical contract for PHP, TypeScript and Python, and that any existing `generated/` output and the Spring Boot contract under `target/contract/` match. See [Four editions, one pipeline](editions.md).
 
 ### 4. Signed protocol, Tier-1 `llm.query` and secret-isolation check
 
@@ -178,7 +184,7 @@ flowchart TD
   - `ffmpeg.log` and `voiceover-ffmpeg.log`: created when FFmpeg runs for video composition or ElevenLabs clip decoding.
   - `result.json`: written by `bin/console demo:run` and `demo:verify`.
 - **Runtime state, logs and native replays**:
-  - In **CLI mode** (`demo:run` / `demo:verify`), runtime files live directly inside `<edition>/output/<jobId>/`: `pipeline.yaml` (driver-resolved runtime copy), `replay/*.json` (when enabled), `dev-state/`, `engine.log`, the function host log (`php-host.log`, `node-host.log` or `python-host.log`), `connector-host.log` and `mock-llm.log` (when `LLM_DRIVER=mock`).
-  - In **web server mode** (`serve`), the shared runtime writes to `<edition>/storage/runtime/<runtimeId>/`: `pipeline.yaml`, `replay/*.json`, `dev-state/`, `engine.log`, the function host log, `connector-host.log`, `mock-llm.log` and `web.log`.
+  - In **CLI mode** (`demo:run` / `demo:verify`), runtime files live directly inside `<edition>/output/<jobId>/`: `pipeline.tpl` (driver-resolved runtime copy), `replay/*.json` (when enabled), `dev-state/`, `engine.log`, the function and connector host logs, and `mock-llm.log` for editions that launch a mock as a separate process. Spring Boot names its host logs `spring-function-host.log` and `spring-connector-host.log`.
+  - In **web server mode** (`serve`), the shared runtime writes to `<edition>/storage/runtime/<runtimeId>/`: `pipeline.tpl`, `replay/*.json`, `dev-state/`, `engine.log`, the host logs. Spring Boot writes its web log to standard output and starts the mock LLM in the web process.
 
 If a video fell back to `storyboard`, you can re-run `sh <edition>/output/<jobId>/render.sh` on any machine with FFmpeg installed to inspect the exact FFmpeg command and error output directly.

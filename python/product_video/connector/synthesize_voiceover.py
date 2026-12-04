@@ -6,6 +6,7 @@ from generated import types as t
 
 from ..adapter.elevenlabs import ElevenLabsAdapter
 from ..adapter.offline_wav import OfflineWavAdapter
+from ..adapter.ollama_voiceover import synthesize_ollama
 from ..settings import setting
 from ..support import process
 from ..support.job import Job
@@ -19,24 +20,24 @@ class SynthesizeVoiceoverCommand:
     def __call__(self, scripted: t.ScriptedProduct, event: StageTelemetry, key: str) -> t.VoicedProduct:
         job = Job(scripted.prepared.product.jobId)
         driver = setting('TTS_DRIVER', 'elevenlabs')
-        if driver not in ('elevenlabs', 'wav'):
+        if driver not in ('elevenlabs', 'ollama', 'wav'):
             raise RuntimeError('Unknown TTS_DRIVER.')
         ffmpeg = process.executable(setting('FFMPEG_BIN', 'ffmpeg'))
         durations: list[int] | None = None
-        if driver == 'elevenlabs':
-            if key == '':
+        if driver != 'wav':
+            if driver == 'elevenlabs' and key == '':
                 event.warning = 'Voiceover unavailable. Set an ElevenLabs API key with Text to Speech access.'
             elif ffmpeg is None:
                 event.warning = 'Voiceover unavailable. FFmpeg is required to assemble the narration.'
             else:
                 try:
-                    durations = self._cloud(scripted, job, event, key, ffmpeg)
-                except RuntimeError as error:
+                    durations = self._narrate(scripted, job, event, driver, key, ffmpeg)
+                except (RuntimeError, ValueError, OSError) as error:
                     event.warning = f'Voiceover unavailable. {error}'
         if durations is None:
             event.adapter = 'silent-wav'
-            if driver == 'elevenlabs':
-                event.warning = (event.warning or '') + ' The video uses captions without narration.'
+            if event.warning is not None:
+                event.warning += ' The video uses captions without narration.'
             durations = list(BEAT_MS)
             OfflineWavAdapter().synthesize('', str(job.path('voiceover.wav')), sum(durations))
         beats, start = [], 0
@@ -46,17 +47,22 @@ class SynthesizeVoiceoverCommand:
             start = end
         return t.VoicedProduct(prepared=scripted.prepared, audio='voiceover.wav', beats=tuple(beats))
 
-    def _cloud(self, scripted: t.ScriptedProduct, job: Job, event: StageTelemetry, key: str, ffmpeg: str) -> list[int]:
-        adapter = ElevenLabsAdapter(key, setting('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM'),
-                                    setting('ELEVENLABS_MODEL', 'eleven_v4'))
+    def _narrate(self, scripted: t.ScriptedProduct, job: Job, event: StageTelemetry,
+                 driver: str, key: str, ffmpeg: str) -> list[int]:
+        adapter = (ElevenLabsAdapter(key, setting('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM'),
+                                    setting('ELEVENLABS_MODEL', 'eleven_v4')) if driver == 'elevenlabs' else None)
         hits: list[str | None] = []
         durations: list[int] = []
         narration = b''
         last_beat = len(scripted.beats) - 1
         for i, beat in enumerate(scripted.beats):
-            clip = job.path(f'beat-{i}.mp3')
-            hits.append(adapter.synthesize(beat.narration, str(clip), BEAT_MS[i]))
-            event.cache = hits[0] if len(set(hits)) == 1 else 'mixed'
+            extension = 'wav' if adapter is None else 'mp3'
+            clip = job.path(f'beat-{i}.{extension}')
+            if adapter is None:
+                synthesize_ollama(beat.narration, clip)
+            else:
+                hits.append(adapter.synthesize(beat.narration, str(clip), BEAT_MS[i]))
+                event.cache = hits[0] if len(set(hits)) == 1 else 'mixed'
             pcm_path = job.path(f'beat-{i}.pcm')
             try:
                 process.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', str(clip),
@@ -65,7 +71,7 @@ class SynthesizeVoiceoverCommand:
                 with open(pcm_path, 'rb') as handle:
                     pcm = handle.read(60 * narration_audio.SAMPLE_RATE * 2 + 1)
             except RuntimeError as error:
-                raise RuntimeError('ElevenLabs returned a clip that FFmpeg could not decode.') from error
+                raise RuntimeError('FFmpeg could not decode the narration clip.') from error
             except OSError as error:
                 raise RuntimeError('Could not read the decoded narration clip.') from error
             finally:
@@ -77,5 +83,5 @@ class SynthesizeVoiceoverCommand:
             narration += edited
             durations.append(round(len(edited) / narration_audio.BYTES_PER_MILLISECOND))
         job.write('voiceover.wav', narration_audio.wave(narration))
-        event.adapter = 'elevenlabs'
+        event.adapter = driver
         return durations

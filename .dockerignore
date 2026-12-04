@@ -10,3 +10,4 @@ node/node_modules
 python/.venv
 **/__pycache__
 product-video-genai.zip
+spring/target/

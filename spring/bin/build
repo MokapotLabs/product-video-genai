@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+# The TypeScript target emits the language-neutral contract used to check the Java records.
+"${TPF_BIN:-tpf}" generate --lang ts -p ../pipeline.tpl -o target/contract
+exec mvn "$@" package

@@ -38,15 +38,15 @@ RUN apt-get update \
 COPY --from=tpf-cli /usr/local/bin/tpf /usr/local/bin/tpf
 COPY --from=composer /usr/bin/composer /usr/bin/composer
 ENV PORT=8080 PHP_CLI_SERVER_WORKERS=2
-# Build from the repository root so the shared pipeline.yaml, fixtures and web UI are in context:
+# Build from the repository root so the shared pipeline.tpl, fixtures and web UI are in context:
 #   docker build -f php/Dockerfile -t product-video-genai-php .
 WORKDIR /app
-COPY pipeline.yaml ./
+COPY pipeline.tpl ./
 COPY fixtures fixtures
 COPY web web
 WORKDIR /app/php
 COPY php/composer.json ./
-RUN tpf generate --lang php -p ../pipeline.yaml -o generated
+RUN tpf generate --lang php -p ../pipeline.tpl -o generated
 COPY php/bin bin
 COPY php/public public
 COPY php/src src
