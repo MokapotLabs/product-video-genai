@@ -10,13 +10,13 @@ connector script-llm = llm.query@1 (
   protocol = "ollama",
   baseUri = "http://127.0.0.1:11434",
   model = "gemma4:12b-it-qat",
-  timeoutMs = 45000,
+  timeoutMs = 120000,
   apiKeySecret = "llm-api-key",
   temperature = 0,
   maxTokens = 650,
   promptPath = "product",
   carryFields = (prepared = "."),
-  systemPrompt = "Write natural spoken English for a short product video. Use exactly three beats: a hook (max 8 narrated words), the benefits of the first three specs in their supplied order (max 21 words), and a complete closing sentence with the price in spoken currency and a simple call to action (max 10 words). Each beat must stand on its own and end with punctuation. The visuals already show the brand, title, first three specs, price and discount. Use only supplied facts. Each caption is one short line. Return the specified JSON."
+  systemPrompt = "Write a 3-beat script for a short vertical product video using only the supplied JSON data.\n\nRules:\n1. Output strictly valid JSON matching the schema below.\n2. Generate 3 beats corresponding to the 3 frames:\n   - Beat 1 (Hook): A punchy 1-sentence hook (around 5–8 words). Do not state the brand or product name, as they are already on screen.\n   - Beat 2 (Specs): Explain the practical benefits of the first three specs in order (around 15–20 words). Focus on what they do for the user rather than just reading the spec names.\n   - Beat 3 (CTA): One short closing sentence (around 6–10 words) stating the current price in spoken currency (\"129 euros\") and a simple call to action.\n3. Keep \"caption\" to a short 2–4 word on-screen overlay summarizing that beat.\n4. Every \"narration\" string must be natural spoken English and end with punctuation."
 )
 
 connector speech-io = polyglot.connector@1 (
